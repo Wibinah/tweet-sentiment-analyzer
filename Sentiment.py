@@ -5,6 +5,7 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from nltk.corpus import stopwords
 import nltk
 from ntscraper import Nitter
+from tweetclaw_import import parse_tweetclaw_upload
 
 # Download stopwords once, using Streamlit's caching
 @st.cache_resource
@@ -61,14 +62,50 @@ def main():
     model, vectorizer = load_model_and_vectorizer()
     scraper = initialize_scraper()
 
-    # User input: either text input or Twitter username
-    option = st.selectbox("Choose an option", ["Input text", "Get tweets from user"])
+    # User input: text input, local reviewed export, or Twitter username
+    option = st.selectbox(
+        "Choose an option",
+        ["Input text", "Import TweetClaw export", "Get tweets from user"],
+    )
     
     if option == "Input text":
         text_input = st.text_area("Enter text to analyze sentiment")
         if st.button("Analyze"):
             sentiment = predict_sentiment(text_input, model, vectorizer, stop_words)
             st.write(f"Sentiment: {sentiment}")
+
+    elif option == "Import TweetClaw export":
+        uploaded_file = st.file_uploader(
+            "Upload TweetClaw JSON, JSONL, NDJSON, or CSV export",
+            type=["json", "jsonl", "ndjson", "csv"],
+        )
+
+        if uploaded_file is not None:
+            try:
+                tweet_texts = parse_tweetclaw_upload(uploaded_file)
+            except Exception as exc:
+                st.error(f"Could not import TweetClaw export: {exc}")
+                tweet_texts = []
+
+            if tweet_texts:
+                st.success(f"Loaded {len(tweet_texts)} tweet rows.")
+                selected_tweet = st.selectbox(
+                    "Choose a tweet",
+                    tweet_texts,
+                    format_func=lambda text: text[:100],
+                )
+
+                if st.button("Analyze TweetClaw Row"):
+                    sentiment = predict_sentiment(
+                        selected_tweet,
+                        model,
+                        vectorizer,
+                        stop_words,
+                    )
+                    card_html = create_card(selected_tweet, sentiment)
+                    st.markdown(card_html, unsafe_allow_html=True)
+            else:
+                st.warning("No tweet text fields were found in this export.")
 
     elif option == "Get tweets from user":
         username = st.text_input("Enter Twitter username")
